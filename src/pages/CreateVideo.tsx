@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Loader2, Copy, RefreshCw, Sparkles } from "lucide-react";
+import { Loader2, Copy, RefreshCw, Sparkles, Film, ClipboardCopy } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -17,6 +17,12 @@ interface ScriptResult {
   hook: string;
   mainContent: string;
   endingCta: string;
+}
+
+interface Scene {
+  title: string;
+  text: string;
+  imagePrompt: string;
 }
 
 const categories = ["Viral Facts", "Money", "Story", "Education", "Controversial"];
@@ -28,6 +34,8 @@ export default function CreateVideo() {
   const [tone, setTone] = useState("Viral");
   const [loading, setLoading] = useState(false);
   const [script, setScript] = useState<ScriptResult | null>(null);
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [scenesLoading, setScenesLoading] = useState(false);
 
   const generate = async () => {
     if (!topic.trim()) {
@@ -36,6 +44,7 @@ export default function CreateVideo() {
     }
     setLoading(true);
     setScript(null);
+    setScenes([]);
 
     try {
       const { data, error } = await supabase.functions.invoke("generate-script", {
@@ -45,12 +54,16 @@ export default function CreateVideo() {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
-      setScript({
+      const result: ScriptResult = {
         hook: data.hook,
         mainContent: data.mainContent,
         endingCta: data.endingCta,
-      });
+      };
+      setScript(result);
       toast.success("Script generated successfully!");
+
+      // Auto-generate scenes
+      generateScenes(result);
     } catch (err: any) {
       toast.error(err?.message || "Failed to generate script");
     } finally {
@@ -58,15 +71,45 @@ export default function CreateVideo() {
     }
   };
 
+  const generateScenes = async (scriptData?: ScriptResult) => {
+    const s = scriptData || script;
+    if (!s) return;
+
+    setScenesLoading(true);
+    setScenes([]);
+
+    const fullScript = `Hook: ${s.hook}\n\n${s.mainContent}\n\nCTA: ${s.endingCta}`;
+
+    try {
+      const { data, error } = await supabase.functions.invoke("generate-scenes", {
+        body: { script: fullScript },
+      });
+
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+
+      setScenes(data.scenes || []);
+      toast.success("Scenes generated!");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to generate scenes");
+    } finally {
+      setScenesLoading(false);
+    }
+  };
+
+  const copyToClipboard = (text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success(`${label} copied!`);
+  };
+
   const copyScript = () => {
     if (!script) return;
     const text = `Hook:\n${script.hook}\n\nMain Content:\n${script.mainContent}\n\nEnding CTA:\n${script.endingCta}`;
-    navigator.clipboard.writeText(text);
-    toast.success("Script copied to clipboard!");
+    copyToClipboard(text, "Script");
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
+    <div className="mx-auto max-w-4xl space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground">Create Video</h1>
         <p className="text-muted-foreground">Generate an AI-powered script for your next viral short.</p>
@@ -119,7 +162,7 @@ export default function CreateVideo() {
         </Button>
       </div>
 
-      {/* Loading skeleton */}
+      {/* Script Loading skeleton */}
       {loading && (
         <div className="rounded-xl border bg-card p-6 shadow-card space-y-4 animate-pulse">
           <div className="h-4 w-24 rounded bg-muted" />
@@ -141,7 +184,7 @@ export default function CreateVideo() {
         </div>
       )}
 
-      {/* Output */}
+      {/* Script Output */}
       {script && !loading && (
         <div className="rounded-xl border bg-card p-6 shadow-card space-y-5">
           <div>
@@ -169,6 +212,91 @@ export default function CreateVideo() {
               <RefreshCw className="mr-2 h-4 w-4" /> Regenerate
             </Button>
           </div>
+        </div>
+      )}
+
+      {/* Scene Breakdown */}
+      {(scenesLoading || scenes.length > 0) && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Film className="h-5 w-5 text-primary" />
+              <h2 className="text-xl font-bold text-foreground">Scene Breakdown</h2>
+            </div>
+            {scenes.length > 0 && !scenesLoading && (
+              <Button variant="secondary" size="sm" onClick={() => generateScenes()} disabled={scenesLoading}>
+                <RefreshCw className="mr-2 h-3.5 w-3.5" /> Regenerate Scenes
+              </Button>
+            )}
+          </div>
+
+          {/* Scene loading skeletons */}
+          {scenesLoading && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="rounded-xl border bg-card p-5 shadow-card animate-pulse space-y-3">
+                  <div className="h-4 w-20 rounded bg-muted" />
+                  <div className="space-y-2">
+                    <div className="h-3 w-full rounded bg-muted" />
+                    <div className="h-3 w-3/4 rounded bg-muted" />
+                  </div>
+                  <div className="h-px bg-border" />
+                  <div className="space-y-2">
+                    <div className="h-2.5 w-full rounded bg-muted" />
+                    <div className="h-2.5 w-5/6 rounded bg-muted" />
+                    <div className="h-2.5 w-2/3 rounded bg-muted" />
+                  </div>
+                  <div className="flex gap-2">
+                    <div className="h-7 w-20 rounded bg-muted" />
+                    <div className="h-7 w-24 rounded bg-muted" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Scene cards */}
+          {scenes.length > 0 && !scenesLoading && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {scenes.map((scene, i) => (
+                <div
+                  key={i}
+                  className="group rounded-xl border bg-card p-5 shadow-card transition-all duration-300 hover:shadow-card-hover hover:-translate-y-0.5 animate-fade-in"
+                  style={{ animationDelay: `${i * 0.07}s` }}
+                >
+                  <span className="inline-block rounded-md bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
+                    {scene.title}
+                  </span>
+
+                  <p className="mt-3 text-sm text-card-foreground leading-relaxed">{scene.text}</p>
+
+                  <div className="mt-3 border-t pt-3">
+                    <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">Image Prompt</p>
+                    <p className="text-xs text-muted-foreground leading-relaxed line-clamp-3">{scene.imagePrompt}</p>
+                  </div>
+
+                  <div className="mt-3 flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => copyToClipboard(scene.text, "Text")}
+                    >
+                      <ClipboardCopy className="mr-1 h-3 w-3" /> Text
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => copyToClipboard(scene.imagePrompt, "Prompt")}
+                    >
+                      <Copy className="mr-1 h-3 w-3" /> Prompt
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
