@@ -272,7 +272,7 @@ export default function CreateVideo() {
       audioElement = new Audio(audioBlobUrl);
       audioElement.crossOrigin = "anonymous";
       const source = audioContext.createMediaElementSource(audioElement);
-      audioDestination = audioContext.createMediaStreamAudioDestination();
+      audioDestination = audioContext.createMediaStreamDestination();
       source.connect(audioDestination);
     }
 
@@ -791,7 +791,7 @@ export default function CreateVideo() {
                     const isDone =
                       (step === "generating-images" && ["syncing-voice", "rendering", "done"].includes(videoStep)) ||
                       (step === "syncing-voice" && ["rendering", "done"].includes(videoStep)) ||
-                      (step === "rendering" && videoStep === "done");
+                      (step === "rendering" && (videoStep as string) === "done");
                     return (
                       <div
                         key={step}
