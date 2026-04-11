@@ -758,7 +758,7 @@ export default function CreateVideo() {
             <p className="text-sm text-muted-foreground">
               Combine your script, scenes{audioUrl ? ", and voiceover" : ""} into a vertical short-form video (1080×1920).
               {!audioUrl && (
-                <span className="block mt-1 text-xs text-amber-500">
+                <span className="block mt-1 text-xs text-muted-foreground/80">
                   💡 Generate a voiceover first for a video with audio.
                 </span>
               )}
