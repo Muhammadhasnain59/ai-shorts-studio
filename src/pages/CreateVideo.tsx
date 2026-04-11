@@ -817,7 +817,7 @@ export default function CreateVideo() {
             {/* Video Preview */}
             {videoUrl && videoStep === "done" && (
               <div className="space-y-4 animate-fade-in">
-                className={`rounded-lg border bg-black/90 p-2 transition-all duration-300`}
+                <div className="relative mx-auto overflow-hidden rounded-xl border bg-muted" style={{ maxWidth: 360, aspectRatio: "9/16" }}>
                   <video
                     ref={videoRef}
                     src={videoUrl}
