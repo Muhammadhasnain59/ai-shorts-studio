@@ -12,7 +12,7 @@ import {
 import { Progress } from "@/components/ui/progress";
 import {
   Loader2, Copy, RefreshCw, Sparkles, Film, ClipboardCopy,
-  Mic, Play, Pause, Download, Volume2, Video, Clapperboard,
+  Mic, Play, Pause, Download, Volume2, Video, Clapperboard, Type,
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -35,6 +35,26 @@ interface SceneImage {
 }
 
 type VideoStep = "idle" | "generating-images" | "syncing-voice" | "rendering" | "done";
+
+type VideoPlatform = "youtube-shorts" | "tiktok" | "instagram-reels" | "youtube-landscape" | "instagram-square";
+type CaptionStyle = "none" | "minimal" | "bold" | "karaoke" | "cinematic" | "neon";
+
+const platformConfigs: Record<VideoPlatform, { label: string; width: number; height: number; description: string }> = {
+  "youtube-shorts": { label: "YouTube Shorts", width: 1080, height: 1920, description: "9:16 Vertical" },
+  "tiktok": { label: "TikTok", width: 1080, height: 1920, description: "9:16 Vertical" },
+  "instagram-reels": { label: "Instagram Reels", width: 1080, height: 1920, description: "9:16 Vertical" },
+  "youtube-landscape": { label: "YouTube (Landscape)", width: 1920, height: 1080, description: "16:9 Horizontal" },
+  "instagram-square": { label: "Instagram Post", width: 1080, height: 1080, description: "1:1 Square" },
+};
+
+const captionStyles: Record<CaptionStyle, { label: string; description: string }> = {
+  none: { label: "No Captions", description: "Clean video without text overlay" },
+  minimal: { label: "Minimal", description: "Small, clean white text at bottom" },
+  bold: { label: "Bold Impact", description: "Large bold centered text with shadow" },
+  karaoke: { label: "Karaoke", description: "Word-by-word highlight animation" },
+  cinematic: { label: "Cinematic", description: "Letterbox style with elegant serif text" },
+  neon: { label: "Neon Glow", description: "Glowing text with color accent" },
+};
 
 const categories = ["Viral Facts", "Money", "Story", "Education", "Controversial"];
 const tones = ["Viral", "Emotional", "Engaging", "Professional"];
@@ -83,6 +103,10 @@ export default function CreateVideo() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // New: platform & caption settings
+  const [platform, setPlatform] = useState<VideoPlatform>("youtube-shorts");
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle>("bold");
 
   useEffect(() => {
     return () => {
@@ -249,13 +273,214 @@ export default function CreateVideo() {
     });
   };
 
+  // Draw caption based on selected style
+  const drawCaption = (
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    title: string,
+    WIDTH: number,
+    HEIGHT: number,
+    sceneFrame: number,
+    framesPerScene: number,
+    FPS: number,
+    style: CaptionStyle
+  ) => {
+    if (style === "none") return;
+
+    const textAlpha = Math.min(1, sceneFrame / (FPS * 0.5));
+    ctx.globalAlpha = textAlpha;
+
+    const words = text.split(" ");
+    const maxWidth = WIDTH * 0.8;
+
+    if (style === "minimal") {
+      ctx.font = `500 ${Math.round(WIDTH * 0.032)}px "Segoe UI", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const lines = wrapText(ctx, text, maxWidth);
+      const lineHeight = Math.round(WIDTH * 0.045);
+      const startY = HEIGHT * 0.88 - (lines.length * lineHeight) / 2;
+
+      // Subtle background pill
+      const bgPad = 16;
+      const bgHeight = lines.length * lineHeight + bgPad * 2;
+      const bgWidth = Math.min(maxWidth + bgPad * 3, WIDTH * 0.9);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      roundRect(ctx, (WIDTH - bgWidth) / 2, startY - bgPad - lineHeight * 0.3, bgWidth, bgHeight, 12);
+      ctx.fill();
+
+      ctx.fillStyle = "#ffffff";
+      lines.forEach((line, i) => {
+        ctx.fillText(line, WIDTH / 2, startY + i * lineHeight);
+      });
+    } else if (style === "bold") {
+      const fontSize = Math.round(WIDTH * 0.055);
+      ctx.font = `900 ${fontSize}px "Impact", "Arial Black", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const lines = wrapText(ctx, text.toUpperCase(), maxWidth);
+      const lineHeight = fontSize * 1.2;
+      const startY = HEIGHT * 0.5 - (lines.length * lineHeight) / 2;
+
+      lines.forEach((line, i) => {
+        const y = startY + i * lineHeight;
+        // Black outline
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = fontSize * 0.15;
+        ctx.lineJoin = "round";
+        ctx.strokeText(line, WIDTH / 2, y);
+        // White fill
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(line, WIDTH / 2, y);
+      });
+    } else if (style === "karaoke") {
+      const fontSize = Math.round(WIDTH * 0.048);
+      ctx.font = `800 ${fontSize}px "Arial Black", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const lines = wrapText(ctx, text.toUpperCase(), maxWidth);
+      const lineHeight = fontSize * 1.3;
+      const startY = HEIGHT * 0.78 - (lines.length * lineHeight) / 2;
+
+      // Background
+      const bgPad = 20;
+      const bgHeight = lines.length * lineHeight + bgPad * 2;
+      const bgWidth = maxWidth + bgPad * 2;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.7)";
+      roundRect(ctx, (WIDTH - bgWidth) / 2, startY - bgPad - lineHeight * 0.3, bgWidth, bgHeight, 16);
+      ctx.fill();
+
+      // Calculate which word is highlighted based on frame progress
+      const totalWords = words.length;
+      const progress = sceneFrame / framesPerScene;
+      const highlightIndex = Math.floor(progress * totalWords);
+
+      let wordIdx = 0;
+      lines.forEach((line, li) => {
+        const lineWords = line.split(" ");
+        const y = startY + li * lineHeight;
+
+        // Measure full line width to center
+        const lineWidth = ctx.measureText(line).width;
+        let x = (WIDTH - lineWidth) / 2;
+
+        lineWords.forEach((word) => {
+          const isHighlighted = wordIdx <= highlightIndex;
+          ctx.fillStyle = isHighlighted ? "#facc15" : "rgba(255,255,255,0.5)";
+          ctx.textAlign = "left";
+          ctx.fillText(word, x, y);
+          x += ctx.measureText(word + " ").width;
+          wordIdx++;
+        });
+      });
+    } else if (style === "cinematic") {
+      // Letterbox bars
+      const barHeight = HEIGHT * 0.08;
+      ctx.fillStyle = "rgba(0, 0, 0, 0.85)";
+      ctx.fillRect(0, 0, WIDTH, barHeight);
+      ctx.fillRect(0, HEIGHT - barHeight, WIDTH, barHeight);
+
+      const fontSize = Math.round(WIDTH * 0.035);
+      ctx.font = `400 italic ${fontSize}px "Georgia", "Times New Roman", serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#e2e2e2";
+
+      const lines = wrapText(ctx, text, maxWidth * 0.9);
+      const lineHeight = fontSize * 1.5;
+      const startY = HEIGHT - barHeight / 2 - (lines.length * lineHeight) / 2 + lineHeight * 0.3;
+
+      lines.forEach((line, i) => {
+        ctx.fillText(line, WIDTH / 2, startY + i * lineHeight);
+      });
+
+      // Title in top bar
+      ctx.font = `600 ${Math.round(WIDTH * 0.022)}px "Segoe UI", sans-serif`;
+      ctx.fillStyle = "rgba(255,255,255,0.6)";
+      ctx.textAlign = "center";
+      ctx.fillText(title.toUpperCase(), WIDTH / 2, barHeight / 2);
+    } else if (style === "neon") {
+      const fontSize = Math.round(WIDTH * 0.048);
+      ctx.font = `800 ${fontSize}px "Arial Black", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const lines = wrapText(ctx, text.toUpperCase(), maxWidth);
+      const lineHeight = fontSize * 1.3;
+      const startY = HEIGHT * 0.78 - (lines.length * lineHeight) / 2;
+
+      lines.forEach((line, i) => {
+        const y = startY + i * lineHeight;
+        // Glow layers
+        ctx.shadowColor = "#8b5cf6";
+        ctx.shadowBlur = 30;
+        ctx.fillStyle = "#c4b5fd";
+        ctx.fillText(line, WIDTH / 2, y);
+        ctx.shadowBlur = 15;
+        ctx.fillText(line, WIDTH / 2, y);
+        ctx.shadowBlur = 0;
+        // Bright core
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(line, WIDTH / 2, y);
+      });
+      ctx.shadowBlur = 0;
+    }
+
+    ctx.globalAlpha = 1;
+  };
+
+  const wrapText = (ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] => {
+    const words = text.split(" ");
+    const lines: string[] = [];
+    let currentLine = "";
+    for (const word of words) {
+      const testLine = currentLine ? `${currentLine} ${word}` : word;
+      if (ctx.measureText(testLine).width > maxWidth && currentLine) {
+        lines.push(currentLine);
+        currentLine = word;
+      } else {
+        currentLine = testLine;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+    return lines;
+  };
+
+  const roundRect = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  };
+
   const renderVideo = useCallback(async (images: SceneImage[], audioBlobUrl: string | null) => {
-    const WIDTH = 1080;
-    const HEIGHT = 1920;
+    const config = platformConfigs[platform];
+    const WIDTH = config.width;
+    const HEIGHT = config.height;
     const FPS = 30;
     const sceneCount = scenes.length || 1;
-    const sceneDuration = 3; // seconds per scene
-    const totalDuration = sceneCount * sceneDuration;
+
+    // Calculate scene duration based on text length and audio
+    // Aim for 4-6 seconds per scene for natural pacing
+    const getSceneDuration = (scene: Scene): number => {
+      const wordCount = scene.text.split(" ").length;
+      // ~2.5 words per second for comfortable reading
+      const readingTime = Math.max(4, Math.min(7, wordCount / 2.5));
+      return readingTime;
+    };
+
+    const sceneDurations = scenes.map(getSceneDuration);
+    const totalDuration = sceneDurations.reduce((sum, d) => sum + d, 0);
 
     const canvas = document.createElement("canvas");
     canvas.width = WIDTH;
@@ -287,7 +512,7 @@ export default function CreateVideo() {
     const chunks: Blob[] = [];
     const recorder = new MediaRecorder(canvasStream, {
       mimeType: "video/webm;codecs=vp9",
-      videoBitsPerSecond: 5_000_000,
+      videoBitsPerSecond: 8_000_000,
     });
     recorder.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
@@ -307,6 +532,16 @@ export default function CreateVideo() {
       }
     }
 
+    // Pre-calculate frame ranges for each scene
+    const sceneFrameRanges: { start: number; end: number; duration: number }[] = [];
+    let frameOffset = 0;
+    for (const dur of sceneDurations) {
+      const frames = Math.round(dur * FPS);
+      sceneFrameRanges.push({ start: frameOffset, end: frameOffset + frames, duration: frames });
+      frameOffset += frames;
+    }
+    const totalFrames = frameOffset;
+
     return new Promise<string>((resolve, reject) => {
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: "video/webm" });
@@ -321,8 +556,17 @@ export default function CreateVideo() {
       }
 
       let frame = 0;
-      const totalFrames = totalDuration * FPS;
-      const framesPerScene = sceneDuration * FPS;
+
+      const getSceneAtFrame = (f: number): { index: number; localFrame: number; totalFrames: number } => {
+        for (let i = 0; i < sceneFrameRanges.length; i++) {
+          const range = sceneFrameRanges[i];
+          if (f >= range.start && f < range.end) {
+            return { index: i, localFrame: f - range.start, totalFrames: range.duration };
+          }
+        }
+        const last = sceneFrameRanges.length - 1;
+        return { index: last, localFrame: sceneFrameRanges[last].duration - 1, totalFrames: sceneFrameRanges[last].duration };
+      };
 
       const drawFrame = () => {
         if (frame >= totalFrames) {
@@ -332,8 +576,7 @@ export default function CreateVideo() {
           return;
         }
 
-        const sceneIndex = Math.min(Math.floor(frame / framesPerScene), sceneCount - 1);
-        const sceneFrame = frame % framesPerScene;
+        const { index: sceneIndex, localFrame: sceneFrame, totalFrames: framesPerScene } = getSceneAtFrame(frame);
         const sceneProgress = sceneFrame / framesPerScene;
 
         // Background gradient
@@ -343,27 +586,39 @@ export default function CreateVideo() {
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-        // Draw scene image with Ken Burns effect
+        // Draw scene image with slow Ken Burns effect
         const img = loadedImages[sceneIndex];
         if (img) {
-          const scale = 1 + sceneProgress * 0.08;
-          const offsetX = sceneProgress * 30;
-          const offsetY = sceneProgress * 20;
-          const imgW = WIDTH * scale;
-          const imgH = HEIGHT * scale;
-          const x = (WIDTH - imgW) / 2 - offsetX;
-          const y = (HEIGHT - imgH) / 2 - offsetY;
+          // Slower, more cinematic Ken Burns
+          const scale = 1 + sceneProgress * 0.05;
+          const offsetX = sceneProgress * 15 * (sceneIndex % 2 === 0 ? 1 : -1);
+          const offsetY = sceneProgress * 10 * (sceneIndex % 3 === 0 ? 1 : -1);
 
-          // Fade in/out
+          // Cover-fit the image
+          const imgAspect = img.width / img.height;
+          const canvasAspect = WIDTH / HEIGHT;
+          let drawW: number, drawH: number;
+          if (imgAspect > canvasAspect) {
+            drawH = HEIGHT * scale;
+            drawW = drawH * imgAspect;
+          } else {
+            drawW = WIDTH * scale;
+            drawH = drawW / imgAspect;
+          }
+          const x = (WIDTH - drawW) / 2 + offsetX;
+          const y = (HEIGHT - drawH) / 2 + offsetY;
+
+          // Smooth fade in/out (longer crossfade)
           let alpha = 1;
-          if (sceneFrame < FPS * 0.5) {
-            alpha = sceneFrame / (FPS * 0.5);
-          } else if (sceneFrame > framesPerScene - FPS * 0.5) {
-            alpha = (framesPerScene - sceneFrame) / (FPS * 0.5);
+          const fadeFrames = FPS * 0.8;
+          if (sceneFrame < fadeFrames) {
+            alpha = sceneFrame / fadeFrames;
+          } else if (sceneFrame > framesPerScene - fadeFrames) {
+            alpha = (framesPerScene - sceneFrame) / fadeFrames;
           }
 
           ctx.globalAlpha = alpha;
-          ctx.drawImage(img, x, y, imgW, imgH);
+          ctx.drawImage(img, x, y, drawW, drawH);
           ctx.globalAlpha = 1;
         } else {
           // Placeholder gradient per scene
@@ -375,61 +630,17 @@ export default function CreateVideo() {
           ctx.fillRect(0, 0, WIDTH, HEIGHT);
         }
 
-        // Dark overlay for text readability
-        ctx.fillStyle = "rgba(0, 0, 0, 0.35)";
+        // Subtle vignette overlay
+        const vignette = ctx.createRadialGradient(WIDTH / 2, HEIGHT / 2, WIDTH * 0.3, WIDTH / 2, HEIGHT / 2, WIDTH * 0.9);
+        vignette.addColorStop(0, "rgba(0,0,0,0)");
+        vignette.addColorStop(1, "rgba(0,0,0,0.5)");
+        ctx.fillStyle = vignette;
         ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-        // Caption text with animation
+        // Draw caption
         const scene = scenes[sceneIndex];
         if (scene) {
-          const captionY = HEIGHT * 0.75;
-          const textAlpha = Math.min(1, sceneFrame / (FPS * 0.3));
-
-          ctx.globalAlpha = textAlpha;
-
-          // Scene label
-          ctx.fillStyle = "rgba(139, 92, 246, 0.9)";
-          ctx.font = "bold 32px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText(scene.title.toUpperCase(), WIDTH / 2, captionY - 60);
-
-          // Caption background
-          const padding = 40;
-          ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
-          const textWidth = Math.min(WIDTH - 120, 900);
-          ctx.fillRect(
-            (WIDTH - textWidth) / 2 - padding,
-            captionY - 30,
-            textWidth + padding * 2,
-            120
-          );
-
-          // Caption text
-          ctx.fillStyle = "#ffffff";
-          ctx.font = "bold 42px sans-serif";
-          ctx.textAlign = "center";
-
-          // Word wrap
-          const words = scene.text.split(" ");
-          const lines: string[] = [];
-          let currentLine = "";
-          for (const word of words) {
-            const testLine = currentLine ? `${currentLine} ${word}` : word;
-            const metrics = ctx.measureText(testLine);
-            if (metrics.width > textWidth) {
-              if (currentLine) lines.push(currentLine);
-              currentLine = word;
-            } else {
-              currentLine = testLine;
-            }
-          }
-          if (currentLine) lines.push(currentLine);
-
-          lines.forEach((line, li) => {
-            ctx.fillText(line, WIDTH / 2, captionY + li * 50);
-          });
-
-          ctx.globalAlpha = 1;
+          drawCaption(ctx, scene.text, scene.title, WIDTH, HEIGHT, sceneFrame, framesPerScene, FPS, captionStyle);
         }
 
         // Progress update
@@ -440,7 +651,7 @@ export default function CreateVideo() {
 
       drawFrame();
     });
-  }, [scenes]);
+  }, [scenes, platform, captionStyle]);
 
   const generateFullVideo = async () => {
     if (scenes.length === 0) {
@@ -493,13 +704,15 @@ export default function CreateVideo() {
 
   const handleVideoDownload = () => {
     if (!videoUrl) return;
+    const config = platformConfigs[platform];
     const a = document.createElement("a");
     a.href = videoUrl;
-    a.download = `short-video-${Date.now()}.webm`;
+    a.download = `${platform}-video-${Date.now()}.webm`;
     a.click();
   };
 
   const canGenerateVideo = script && scenes.length > 0 && !scenesLoading && !loading;
+  const currentPlatform = platformConfigs[platform];
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -756,13 +969,107 @@ export default function CreateVideo() {
 
           <div className="rounded-xl border bg-card p-6 shadow-card space-y-5">
             <p className="text-sm text-muted-foreground">
-              Combine your script, scenes{audioUrl ? ", and voiceover" : ""} into a vertical short-form video (1080×1920).
+              Combine your script, scenes{audioUrl ? ", and voiceover" : ""} into a professional video.
               {!audioUrl && (
                 <span className="block mt-1 text-xs text-muted-foreground/80">
                   💡 Generate a voiceover first for a video with audio.
                 </span>
               )}
             </p>
+
+            {/* Platform & Caption Settings */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label className="flex items-center gap-1.5">
+                  <Video className="h-3.5 w-3.5" /> Platform / Format
+                </Label>
+                <Select value={platform} onValueChange={(v) => setPlatform(v as VideoPlatform)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(platformConfigs).map(([key, val]) => (
+                      <SelectItem key={key} value={key}>
+                        {val.label} — {val.description}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Output: {currentPlatform.width}×{currentPlatform.height}px
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label className="flex items-center gap-1.5">
+                  <Type className="h-3.5 w-3.5" /> Caption Style
+                </Label>
+                <Select value={captionStyle} onValueChange={(v) => setCaptionStyle(v as CaptionStyle)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(captionStyles).map(([key, val]) => (
+                      <SelectItem key={key} value={key}>
+                        {val.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {captionStyles[captionStyle].description}
+                </p>
+              </div>
+            </div>
+
+            {/* Caption Style Preview */}
+            <div className="rounded-lg border bg-secondary/20 p-4">
+              <p className="text-xs font-medium text-muted-foreground mb-2">CAPTION PREVIEW</p>
+              <div
+                className="relative rounded-lg overflow-hidden flex items-end justify-center"
+                style={{
+                  background: "linear-gradient(135deg, #1a1a2e, #16213e)",
+                  aspectRatio: `${currentPlatform.width}/${currentPlatform.height}`,
+                  maxHeight: 200,
+                }}
+              >
+                {captionStyle === "none" && (
+                  <p className="absolute inset-0 flex items-center justify-center text-xs text-muted-foreground/50">No captions</p>
+                )}
+                {captionStyle === "minimal" && (
+                  <div className="mb-4 px-3 py-1.5 rounded-lg bg-black/45">
+                    <p className="text-[10px] text-white/90 font-medium">Sample caption text here</p>
+                  </div>
+                )}
+                {captionStyle === "bold" && (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <p className="text-sm font-black text-white uppercase" style={{ textShadow: "2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000" }}>
+                      SAMPLE TEXT
+                    </p>
+                  </div>
+                )}
+                {captionStyle === "karaoke" && (
+                  <div className="mb-4 px-3 py-1.5 rounded-lg bg-black/70">
+                    <p className="text-[10px] font-bold">
+                      <span className="text-yellow-400">SAMPLE </span>
+                      <span className="text-white/50">TEXT HERE</span>
+                    </p>
+                  </div>
+                )}
+                {captionStyle === "cinematic" && (
+                  <>
+                    <div className="absolute top-0 left-0 right-0 h-5 bg-black/85 flex items-center justify-center">
+                      <p className="text-[7px] text-white/50 tracking-widest">SCENE 1</p>
+                    </div>
+                    <div className="absolute bottom-0 left-0 right-0 h-5 bg-black/85 flex items-center justify-center">
+                      <p className="text-[8px] text-white/80 italic font-serif">Sample caption text</p>
+                    </div>
+                  </>
+                )}
+                {captionStyle === "neon" && (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <p className="text-[11px] font-bold text-white" style={{ textShadow: "0 0 10px #8b5cf6, 0 0 20px #8b5cf6, 0 0 30px #8b5cf6" }}>
+                      SAMPLE TEXT
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
 
             <Button
               onClick={generateFullVideo}
@@ -773,7 +1080,7 @@ export default function CreateVideo() {
               {videoStep !== "idle" && videoStep !== "done" ? (
                 <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> {stepLabels[videoStep]}</>
               ) : (
-                <><Video className="mr-2 h-5 w-5" /> 🎬 Generate Full Video</>
+                <><Video className="mr-2 h-5 w-5" /> 🎬 Generate {currentPlatform.label} Video</>
               )}
             </Button>
 
@@ -817,7 +1124,13 @@ export default function CreateVideo() {
             {/* Video Preview */}
             {videoUrl && videoStep === "done" && (
               <div className="space-y-4 animate-fade-in">
-                <div className="relative mx-auto overflow-hidden rounded-xl border bg-muted" style={{ maxWidth: 360, aspectRatio: "9/16" }}>
+                <div
+                  className="relative mx-auto overflow-hidden rounded-xl border bg-muted"
+                  style={{
+                    maxWidth: currentPlatform.width > currentPlatform.height ? 500 : 360,
+                    aspectRatio: `${currentPlatform.width}/${currentPlatform.height}`,
+                  }}
+                >
                   <video
                     ref={videoRef}
                     src={videoUrl}
@@ -829,7 +1142,7 @@ export default function CreateVideo() {
 
                 <div className="flex gap-3">
                   <Button variant="hero" className="flex-1 h-11" onClick={handleVideoDownload}>
-                    <Download className="mr-2 h-4 w-4" /> Download Video
+                    <Download className="mr-2 h-4 w-4" /> Download {currentPlatform.label} Video
                   </Button>
                   <Button variant="secondary" className="h-11" onClick={generateFullVideo}>
                     <RefreshCw className="mr-2 h-4 w-4" /> Regenerate
