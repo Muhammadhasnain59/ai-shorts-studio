@@ -916,6 +916,16 @@ export default function CreateVideo() {
               </div>
             )}
 
+            {voiceError && !voiceLoading && !audioUrl && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                <p className="font-medium">Voiceover is unavailable</p>
+                <p className="mt-1 text-destructive/80">{voiceError}</p>
+                <p className="mt-2 text-xs text-destructive/70">
+                  Reconnect ElevenLabs in Connectors, then try generating the voiceover again.
+                </p>
+              </div>
+            )}
+
             {audioUrl && !voiceLoading && (
               <div className="rounded-lg border bg-secondary/30 p-4 space-y-3 animate-fade-in">
                 <audio
