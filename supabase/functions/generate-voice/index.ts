@@ -7,6 +7,13 @@ const corsHeaders = {
     "authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version",
 };
 
+const jsonResponse = (body: Record<string, unknown>, status = 200) => {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+};
+
 // Voice mapping
 const VOICE_MAP: Record<string, string> = {
   "male-deep": "onwK4e9ZLuTAKqWW03F9",     // Daniel
@@ -38,10 +45,7 @@ serve(async (req) => {
     const { hook, mainContent, endingCta, voiceType } = await req.json();
 
     if (!hook && !mainContent && !endingCta) {
-      return new Response(JSON.stringify({ error: "Script content is required" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: "Script content is required" }, 400);
     }
 
     const ELEVENLABS_API_KEY = Deno.env.get("ELEVENLABS_API_KEY");
@@ -82,16 +86,18 @@ serve(async (req) => {
       console.error("ElevenLabs API error:", response.status, errorText);
 
       if (response.status === 401) {
-        return new Response(
-          JSON.stringify({ error: "ElevenLabs API key is invalid. Please reconnect." }),
-          { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return jsonResponse({
+          error: "ElevenLabs connection needs to be updated.",
+          code: "invalid_elevenlabs_key",
+          recoverable: true,
+        });
       }
       if (response.status === 429) {
-        return new Response(
-          JSON.stringify({ error: "Rate limit exceeded. Please try again later." }),
-          { status: 429, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return jsonResponse({
+          error: "ElevenLabs rate limit reached. Please try again later.",
+          code: "elevenlabs_rate_limit",
+          recoverable: true,
+        });
       }
       throw new Error(`ElevenLabs API error [${response.status}]`);
     }
@@ -99,15 +105,9 @@ serve(async (req) => {
     const audioBuffer = await response.arrayBuffer();
     const audioBase64 = base64Encode(audioBuffer);
 
-    return new Response(
-      JSON.stringify({ audioContent: audioBase64 }),
-      { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return jsonResponse({ audioContent: audioBase64 });
   } catch (e) {
     console.error("generate-voice error:", e);
-    return new Response(
-      JSON.stringify({ error: e instanceof Error ? e.message : "Unknown error" }),
-      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-    );
+    return jsonResponse({ error: e instanceof Error ? e.message : "Unknown error" }, 500);
   }
 });

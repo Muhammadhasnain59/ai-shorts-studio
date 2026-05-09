@@ -91,6 +91,7 @@ export default function CreateVideo() {
   const [language, setLanguage] = useState("en");
   const [voiceLoading, setVoiceLoading] = useState(false);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
@@ -181,6 +182,7 @@ export default function CreateVideo() {
     setIsPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    setVoiceError(null);
 
     try {
       const response = await fetch(
@@ -207,13 +209,22 @@ export default function CreateVideo() {
       }
 
       const data = await response.json();
-      if (data.error) throw new Error(data.error);
+      if (data.error) {
+        if (data.recoverable || data.code === "invalid_elevenlabs_key") {
+          setVoiceError(data.error);
+          toast.error(data.error);
+          return;
+        }
+        throw new Error(data.error);
+      }
 
       const url = `data:audio/mpeg;base64,${data.audioContent}`;
       setAudioUrl(url);
       toast.success("Voiceover generated!");
     } catch (err: any) {
-      toast.error(err?.message || "Failed to generate voiceover");
+      const message = err?.message || "Failed to generate voiceover";
+      setVoiceError(message);
+      toast.error(message);
     } finally {
       setVoiceLoading(false);
     }
@@ -902,6 +913,16 @@ export default function CreateVideo() {
                     }}
                   />
                 ))}
+              </div>
+            )}
+
+            {voiceError && !voiceLoading && !audioUrl && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                <p className="font-medium">Voiceover is unavailable</p>
+                <p className="mt-1 text-destructive/80">{voiceError}</p>
+                <p className="mt-2 text-xs text-destructive/70">
+                  Reconnect ElevenLabs in Connectors, then try generating the voiceover again.
+                </p>
               </div>
             )}
 
